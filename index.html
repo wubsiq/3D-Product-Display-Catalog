@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>3D产品图册</title>
+    <style>
+        /* 
+        🌟 CSS 全局样式重置
+        作用：消除浏览器默认样式，统一基础样式
+        举一反三：
+        - 可以添加 * { user-select: none; } 禁止文本选择
+        - 添加 touch-action: none; 优化移动端触摸体验
+        */
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        
+        /* 
+        🎨 页面主体样式
+        overflow: hidden; 隐藏滚动条，因为3D场景不需要滚动
+        background: #f5f5f5; 设置浅灰色背景，突出3D模型
+        举一反三：
+        - 可以用渐变色：background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        - 可以用背景图：background: url('bg.jpg') center/cover;
+        */
+        body { overflow: hidden; background: #f5f5f5; }
+        
+        /* 
+        🖼️ Canvas画布样式
+        display: block; 消除canvas默认的inline-block间距
+        举一反三：
+        - 可以添加 box-shadow: 0 0 20px rgba(0,0,0,0.1); 添加阴影效果
+        - 添加 border-radius: 10px; 圆角效果
+        */
+        canvas { display: block; }
+        
+        /* 
+        🎮 控制器按钮容器
+        position: fixed; 固定在页面顶部，不随滚动移动
+        top: 20px; left: 50%; transform: translateX(-50%); 水平居中
+        z-index: 100; 确保在3D场景上方
+        举一反三：
+        - 可以改成侧边布局：left: 20px; top: 50%; transform: translateY(-50%);
+        - 添加背景半透明：background: rgba(255,255,255,0.9); backdrop-filter: blur(10px);
+        */
+        .controls {
+            position: fixed;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 100;
+        }
+        
+        /* 
+        🎯 按钮样式
+        基础按钮样式，悬停时有变化
+        举一反三：
+        - 添加点击效果：active时缩小 transform: scale(0.95);
+        - 添加当前选中样式：.active { background: #007bff; color: white; border-color: #007bff; }
+        */
+        button {
+            padding: 10px 20px;
+            margin: 0 5px;
+            background: white;
+            border: 1px solid #ccc;
+            border-radius: 6px;
+            cursor: pointer;
+        }
+        button:hover { background: #e0e0e0; }
+    </style>
+    
+    <!-- 
+        📦 Import Map 模块映射
+        作用：简化ES6模块导入路径，类似webpack的别名
+        为什么用unpkg？CDN速度快，版本稳定
+        举一反三：
+        - 可以添加其他Three.js插件："three/addons/controls/TransformControls.js"
+        - 可以换成国内CDN：https://cdn.jsdelivr.net/npm/three@0.160.0/
+    -->
+    <script type="importmap">
+    {
+        "imports": {
+            "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+            "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+        }
+    }
+    </script>
+</head>
+<body>
+    <!-- 
+        🎮 产品切换按钮
+        使用data-model属性存储模型路径，避免内联onclick事件
+        优势：更安全，便于JavaScript批量处理
+        举一反三：
+        - 可以添加下拉菜单：<select onchange="loadModel(this.value)">
+        - 添加缩略图预览：<button data-model="model.glb"><img src="thumb1.jpg">产品1</button>
+    -->
+    <div class="controls">
+        <button data-model="model.glb">产品1</button>
+        <button data-model="model2.glb">产品2</button>
+    </div>
+
+    <!-- 
+        🖼️ 3D渲染画布
+        提前在HTML中创建canvas元素，而不是让Three.js自动创建
+        优势：可以更精确地控制canvas的位置和样式
+        举一反三：
+        - 可以设置canvas的固定宽高：<canvas id="3d-canvas" width="1200" height="800"></canvas>
+        - 添加loading动画：<div class="loading">加载中...</div>
+    -->
+    <canvas id="3d-canvas"></canvas>
+
+    <!-- 
+        🚀 主程序脚本
+        type="module" 表示这是ES6模块，可以使用import语法
+        现代浏览器都支持，旧浏览器需要Babel转译
+    -->
+    <script type="module">
+        /* 
+            📚 导入Three.js核心库
+            方式1：import * as THREE from 'three'; 导入所有功能
+            方式2：import { Scene, PerspectiveCamera } from 'three'; 按需导入（更高效）
+            举一反三：
+            - 可以导入其他Three.js功能：import { Color, Vector3, Box3 } from 'three';
+        */
+        import * as THREE from 'three';
+        
+        /* 
+            📦 导入附加组件
+            GLTFLoader：加载GLB/GLTF格式的3D模型（Three.js官方推荐格式）
+            OrbitControls：提供鼠标交互控制（旋转、缩放、平移）
+            举一反三：
+            - 导入其他控制器：import { FlyControls } from 'three/addons/controls/FlyControls.js';（飞行视角）
+            - 导入加载进度条：import { LoadingManager } from 'three';
+        */
+        import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+        /* 
+            🌍 1. 创建场景（Scene）
+            作用：3D世界的容器，所有物体、灯光、相机都要添加到场景中
+            类比：电影的拍摄场地，所有演员、道具、灯光都在这个场地里
+            举一反三：
+            - 可以添加雾化效果：scene.fog = new THREE.Fog(0xf5f5f5, 10, 50);
+            - 可以设置背景图：scene.background = new THREE.TextureLoader().load('bg.jpg');
+        */
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0xf5f5f5); // 设置背景颜色
+
+        /* 
+            📷 2. 创建相机（Camera）
+            PerspectiveCamera：透视相机，模拟人眼视角，近大远小
+            参数说明：
+            75: 视场角（FOV），值越小视野越窄，类似长焦镜头；值越大视野越宽，类似广角镜头
+            window.innerWidth / window.innerHeight: 宽高比，必须和渲染器一致
+            0.1: 近裁剪面，距离相机小于0.1的物体不可见
+            1000: 远裁剪面，距离相机大于1000的物体不可见
+            举一反三：
+            - 正交相机（OrthographicCamera）：无透视效果，适合2D或CAD场景
+            - 可以动态调整相机位置：camera.position.set(0, 2, 5); 改变观察角度
+        */
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.set(10,0,0);// 相机位置，初始远离物体一定距离，保证可以全部看到产品。
+        camera.position.z = 2; // 相机沿Z轴向后移动2个单位，远离原点
+
+        /* 
+            🎨 3. 创建渲染器（Renderer）
+            WebGLRenderer：使用WebGL渲染3D场景
+            参数说明：
+            canvas: canvas: 指定渲染到哪个canvas元素
+            antialias: true: 开启抗锯齿，让线条更平滑（会消耗一点性能）
+            举一反三：
+            - 可以开启高动态范围：renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            - 可以设置像素比：renderer.setPixelRatio(window.devicePixelRatio); 适配高DPI屏幕
+        */
+        const canvas = document.getElementById('3d-canvas');
+        const renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight); // 设置渲染器尺寸
+        renderer.shadowMap.enabled = true; // 开启阴影渲染（更真实，但消耗性能）
+
+        /* 
+            🎮 4. 创建轨道控制器（OrbitControls）
+            作用：提供鼠标/触摸交互，让用户可以控制相机视角
+            核心功能：
+            - 左键拖动：旋转视角
+            - 右键拖动：平移视角
+            - 滚轮：缩放视角
+            举一反三：
+            - 禁用旋转：controls.enableRotate = false;
+            - 限制旋转角度：controls.minPolarAngle = 0; controls.maxPolarAngle = Math.PI/2;
+            - 添加自动旋转：controls.autoRotate = true; 产品展示常用
+        */
+        const controls = new OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true; // 开启阻尼效果，让拖动更平滑
+        controls.dampingFactor = 0.05; // 阻尼系数，值越小惯性越大
+        controls.autoRotate = true; // 开启自动旋转
+        controls.autoRotateSpeed = 0.5; // 自动旋转速度，值越大转得越快
+
+        /* 
+            💡 5. 添加灯光（Lighting）
+            重要性：3D场景必须有灯光，否则模型是黑色的
+            常用灯光类型：
+            - AmbientLight：环境光，均匀照亮场景所有物体（无阴影）
+            - DirectionalLight：平行光，类似太阳光（可以产生阴影）
+            - PointLight：点光源，类似灯泡（向四周发光）
+            - SpotLight：聚光灯，类似手电筒（定向发光）
+            举一反三：
+            - 添加多盏灯光：const pointLight = new THREE.PointLight(0xff0000, 1); scene.add(pointLight);
+            - 调整灯光颜色：const warmLight = new THREE.DirectionalLight(0xffeecc, 0.5);
+        */
+        // 环境光：基础照明，照亮整个场景
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.8);
+        scene.add(ambientLight);
+
+        // 平行光：模拟太阳光，产生阴影
+        const directionalLight = new THREE.DirectionalLight(0xffffff, 1);
+        directionalLight.position.set(5, 5, 5); // 设置灯光位置（x,y,z）
+        directionalLight.castShadow = true; // 开启阴影投射
+        scene.add(directionalLight);
+
+        /* 
+            📦 6. 模型加载器
+            GLTFLoader：专门加载GLB/GLTF格式的模型
+            为什么选GLB？
+            - 单文件，包含模型、材质、纹理
+            - 文件小，加载快
+            - Three.js官方推荐，兼容性最好
+            举一反三：
+            - 加载其他格式：import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
+            - 添加加载进度：(xhr) => { console.log((xhr.loaded/xhr.total)*100 + '% loaded'); }
+        */
+        let currentModel; // 存储当前显示的模型，方便切换时移除
+        const loader = new GLTFLoader();
+
+        /* 
+            🚀 加载模型函数
+            功能：加载指定URL的3D模型，并替换当前模型
+            关键步骤：
+            1. 移除旧模型
+            2. 加载新模型
+            3. 模型居中处理
+            4. 添加到场景
+            举一反三：
+            - 添加模型缩放：currentModel.scale.set(2, 2, 2); 放大2倍
+            - 添加模型旋转：currentModel.rotation.y = Math.PI; 旋转180度
+            - 添加动画：if(gltf.animations.length > 0) { mixer = new THREE.AnimationMixer(currentModel); mixer.clipAction(gltf.animations[0]).play(); }
+        */
+        function loadModel(url) {
+            // 如果已有模型，先从场景中移除
+            if (currentModel) {
+                scene.remove(currentModel);
+            }
+            
+            loader.load(
+    url, // 模型文件路径
+    (gltf) => { // 加载成功回调
+        currentModel = gltf.scene; // 获取模型场景
+        
+        // 🔧 终极修复：强制双面渲染 + 法线修复
+        currentModel.traverse((object) => {
+            if (object.isMesh) {
+                // 1. 强制设置双面渲染（最高优先级）
+                object.material.side = THREE.DoubleSide;
+
+// === 新增：彻底关闭透明，防止透视 ===
+        object.material.transparent = false;    // 关闭透明状态
+        object.material.depthWrite = true;       // 打开深度写入
+        object.material.depthTest = true;        // 打开深度测试（一般默认开启）
+        object.material.alphaTest = 0;           // 不丢弃任何像素
+
+        // 如果材质是多材质数组
+        if (Array.isArray(object.material)) {
+            object.material.forEach(mat => {
+                mat.side = THREE.DoubleSide;
+                mat.transparent = false;
+                mat.depthWrite = true;
+                mat.depthTest = true;
+                mat.alphaTest = 0;
+            });
+        }
+                
+                // 2. 完全禁用背面剔除
+                object.material.visible = true;
+                
+                // 3. 重新计算法线，确保光照正确
+                object.geometry.computeVertexNormals();
+                object.geometry.computeBoundingBox();
+                
+                // 4. 如果材质是多材质，逐个设置
+                if (Array.isArray(object.material)) {
+                    object.material.forEach(material => {
+                        material.side = THREE.DoubleSide;
+                    });
+                }
+                
+                // 5. 强制更新材质和几何体
+                object.material.needsUpdate = true;
+                object.geometry.needsUpdate = true;
+                
+                console.log("已修复模型材质：", object.name);
+            }
+        });
+        
+        // 模型居中处理（重要！否则模型可能不在视野中央）
+        const box = new THREE.Box3().setFromObject(currentModel); // 计算模型的包围盒
+        const center = box.getCenter(new THREE.Vector3()); // 获取包围盒中心
+        currentModel.position.sub(center); // 将模型移动到原点
+        
+        scene.add(currentModel); // 将模型添加到场景
+        console.log("模型加载成功！已应用双面渲染修复");
+    },
+                (xhr) => { // 加载进度回调
+                    console.log(`加载进度：${(xhr.loaded / xhr.total) * 100}%`);
+                },
+                (err) => { // 加载失败回调
+                    console.error("模型加载失败：", err);
+                }
+            );
+        }
+
+        /* 
+    🎯 初始化加载第一个模型
+    页面加载完成后自动加载默认模型
+    举一反三：
+    - 可以从URL参数获取模型：const urlParams = new URLSearchParams(window.location.search); loadModel(urlParams.get('model') || 'model.glb');
+    - 随机加载模型：const models = ['model1.glb', 'model2.glb']; loadModel(models[Math.floor(Math.random()*models.length)]);
+*/
+loadModel('model.glb');
+
+/* 
+    🛡️ 解决背面透视问题
+    问题原因：Three.js默认开启背面剔除(backface culling)，只渲染正面
+    解决方案：
+    1. 全局设置双面渲染
+    2. 修复模型法线方向
+    3. 禁用背面剔除
+*/
+// 全局材质设置：默认双面渲染
+THREE.Material.prototype.side = THREE.DoubleSide;
+
+
+
+        /* 
+            🔗 绑定按钮点击事件
+            使用事件委托方式，批量处理按钮点击
+            优势：即使动态添加按钮，也能自动绑定事件
+            举一反三：
+            - 添加按钮激活状态：button.classList.add('active'); 其他按钮移除active
+            - 添加键盘快捷键：document.addEventListener('keydown', (e) => { if(e.key === '1') loadModel('model.glb'); });
+        */
+        document.querySelectorAll('.controls button').forEach(button => {
+            button.addEventListener('click', () => {
+                const modelUrl = button.dataset.model;
+                loadModel(modelUrl);
+            });
+        });
+
+        /* 
+            🔄 7. 动画循环（Animation Loop）
+            作用：持续渲染场景，形成动画效果
+            requestAnimationFrame：浏览器提供的API，在每次重绘前调用
+            执行频率：通常是60次/秒（和屏幕刷新率一致）
+            举一反三：
+            - 添加模型动画：if(mixer) mixer.update(0.01);
+            - 添加粒子系统：const particles = new THREE.Points(geometry, material); scene.add(particles);
+            - 添加物理效果：import { Physics } from 'cannon-es'; 结合物理引擎
+        */
+        function animate() {
+            requestAnimationFrame(animate); // 递归调用，形成循环
+            
+            controls.update(); // 更新控制器状态（必须调用，否则阻尼效果不生效）
+            
+            renderer.render(scene, camera); // 渲染场景：将相机看到的画面绘制到canvas
+        }
+        animate(); // 启动动画循环
+
+        /* 
+            📱 窗口大小自适应
+            监听窗口resize事件，调整相机和渲染器尺寸
+            重要性：否则窗口大小变化时，画面会拉伸变形
+            举一反三：
+            - 添加防抖：let timeoutId; window.addEventListener('resize', () => { clearTimeout(timeoutId); timeoutId = setTimeout(() => { ... }, 200); });
+            - 限制最小尺寸：if(window.innerWidth < 600) { ... }
+        */
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight; // 更新相机宽高比
+            camera.updateProjectionMatrix(); // 更新相机投影矩阵
+            
+            renderer.setSize(window.innerWidth, window.innerHeight); // 更新渲染器尺寸
+        });
+    </script>
+</body>
+</html>

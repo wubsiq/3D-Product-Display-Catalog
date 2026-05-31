@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>双面渲染测试</title>
+    <style>
+        body { margin: 0; overflow: hidden; }
+        canvas { display: block; }
+    </style>
+    <script type="importmap">
+    {
+        "imports": {
+            "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+            "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+        }
+    }
+    </script>
+</head>
+<body>
+    <canvas id="test-canvas"></canvas>
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+        // 创建场景
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0xf0f0f0);
+
+        // 创建相机
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth/window.innerHeight, 0.1, 1000);
+        camera.position.z = 5;
+
+        // 创建渲染器
+        const canvas = document.getElementById('test-canvas');
+        const renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+
+        // 创建控制器
+        const controls = new OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.autoRotate = true;
+
+        // 添加灯光
+        scene.add(new THREE.AmbientLight(0xffffff, 0.8));
+        const dirLight = new THREE.DirectionalLight(0xffffff, 1);
+        dirLight.position.set(5, 5, 5);
+        scene.add(dirLight);
+
+        // 🎯 测试1：默认材质（应该是单面）
+        const geometry1 = new THREE.BoxGeometry(1, 1, 1);
+        const material1 = new THREE.MeshStandardMaterial({ 
+            color: 0xff0000, 
+            transparent: true, 
+            opacity: 0.5 
+        });
+        const cube1 = new THREE.Mesh(geometry1, material1);
+        cube1.position.x = -2;
+        scene.add(cube1);
+
+        // 🎯 测试2：强制双面渲染
+        const geometry2 = new THREE.BoxGeometry(1, 1, 1);
+        const material2 = new THREE.MeshStandardMaterial({ 
+            color: 0x00ff00, 
+            transparent: true, 
+            opacity: 0.5,
+            side: THREE.DoubleSide // 关键设置
+        });
+        const cube2 = new THREE.Mesh(geometry2, material2);
+        cube2.position.x = 2;
+        scene.add(cube2);
+
+        // 动画循环
+        function animate() {
+            requestAnimationFrame(animate);
+            controls.update();
+            renderer.render(scene, camera);
+        }
+        animate();
+
+        // 窗口自适应
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth/window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        console.log("测试场景已创建！左侧红色是默认单面，右侧绿色是双面渲染");
+    </script>
+</body>
+</html>
